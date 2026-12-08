@@ -1,5 +1,6 @@
 @import url(./__list/places__list.css);
 @import url(./__item/places__item.css);
+@import url(./__message/places__message.css);
 
 .places {
   font-family: 'Inter', Arial, sans-serif;
