@@ -1,11 +1,5 @@
-/*
-  Файл index.js является точкой входа в наше приложение
-  и только он должен содержать логику инициализации нашего приложения
-  используя при этом импорты из других файлов
-
-  Из index.js не допускается что то экспортировать
-*/
-
+import defaultAvatar from "../images/avatar.jpg";
+import { initialCards } from "./cards.js";
 import {
   addCard,
   changeLikeCardStatus,
@@ -29,15 +23,16 @@ import {
 import { enableValidation, clearValidation } from "./components/validation.js";
 
 const validationSettings = {
-  formSelector: ".popup__form",
+  formSelector: ".popup__form[data-validate]",
   inputSelector: ".popup__input",
   submitButtonSelector: ".popup__button",
   inactiveButtonClass: "popup__button_disabled",
   inputErrorClass: "popup__input_type_error",
+  errorIdSuffix: "-error",
+  updateEvent: "validation:update",
   errorClass: "popup__error_visible",
 };
 
-// DOM узлы
 const placesWrap = document.querySelector(".places__list");
 const profileFormModalWindow = document.querySelector(".popup_type_edit");
 const profileForm = profileFormModalWindow.querySelector(".popup__form");
@@ -85,25 +80,55 @@ const infoUserPreviewTemplate = document.querySelector(
 
 const imageLoadErrorMessage = "Ссылка должна вести на изображение";
 
-let currentUserId = null;
-let selectedCardId = null;
-let selectedCardElement = null;
-let logoClickTimer = null;
+const localUserId = "local";
+const localCards = new Map();
+let user = {
+  _id: localUserId,
+  name: "Жак-Ив Кусто",
+  about: "Исследователь океана",
+  avatar: defaultAvatar,
+};
+let selectedCard;
+let logoClickTimer;
+let infoRequestId = 0;
+let nextLocalCardId = 0;
 
-const renderLoading = (buttonElement, isLoading, loadingText) => {
-  if (isLoading) {
-    buttonElement.dataset.defaultText = buttonElement.textContent.trim();
-    buttonElement.dataset.wasDisabled = buttonElement.disabled;
-    buttonElement.textContent = loadingText;
-    buttonElement.disabled = true;
-  } else {
-    buttonElement.textContent = buttonElement.dataset.defaultText;
-    buttonElement.disabled =
-      buttonElement.dataset.wasDisabled === "true" ||
-      buttonElement.classList.contains(validationSettings.inactiveButtonClass);
-    delete buttonElement.dataset.defaultText;
-    delete buttonElement.dataset.wasDisabled;
+const renderLoading = (button, loadingText) => {
+  const defaultText = button.textContent;
+  const inputs = button.form.querySelectorAll(validationSettings.inputSelector);
+
+  button.textContent = loadingText;
+  button.disabled = true;
+  inputs.forEach((input) => {
+    input.readOnly = true;
+  });
+
+  return () => {
+    inputs.forEach((input) => {
+      input.readOnly = false;
+    });
+    button.textContent = defaultText;
+    button.disabled = button.classList.contains(
+      validationSettings.inactiveButtonClass
+    );
+  };
+};
+
+const showFormError = (form, message) => {
+  form.querySelector(".popup__status").textContent = message;
+};
+
+const openForm = (form, popup, prepareForm) => {
+  const button = form.querySelector(validationSettings.submitButtonSelector);
+
+  if (button.disabled && !button.classList.contains(validationSettings.inactiveButtonClass)) {
+    return;
   }
+
+  prepareForm();
+  showFormError(form, "");
+  clearValidation(form, validationSettings);
+  openModalWindow(popup);
 };
 
 const checkImageLoad = (link) => {
@@ -117,27 +142,21 @@ const checkImageLoad = (link) => {
 };
 
 const setInputAsyncError = (inputElement, errorMessage) => {
-  inputElement.dataset.asyncError = "true";
   inputElement.setCustomValidity(errorMessage);
-  inputElement.dispatchEvent(new Event("validation:update", { bubbles: true }));
+  inputElement.dispatchEvent(new Event(validationSettings.updateEvent));
 };
 
-const clearInputAsyncError = (inputElement) => {
-  delete inputElement.dataset.asyncError;
-  inputElement.setCustomValidity("");
-};
+const showCardsMessage = (message) => {
+  let messageElement = placesWrap.querySelector(".places__message");
 
-const renderCardsMessage = (message) => {
-  placesWrap.textContent = "";
-
-  if (!message) {
-    return;
+  if (!messageElement) {
+    messageElement = document.createElement("li");
+    messageElement.classList.add("places__message");
+    messageElement.setAttribute("role", "status");
+    placesWrap.append(messageElement);
   }
 
-  const messageElement = document.createElement("li");
-  messageElement.classList.add("places__message");
   messageElement.textContent = message;
-  placesWrap.append(messageElement);
 };
 
 const renderInfoLoading = (title) => {
@@ -146,9 +165,12 @@ const renderInfoLoading = (title) => {
   cardInfoModalText.textContent = "Загрузка...";
   cardInfoModalUserList.textContent = "";
   openModalWindow(cardInfoModalWindow);
+  return ++infoRequestId;
 };
 
-const renderUserInfo = ({ name, about, avatar }) => {
+const renderUserInfo = (userData) => {
+  user = userData;
+  const { name, about, avatar } = user;
   profileTitle.textContent = name;
   profileDescription.textContent = about;
   profileAvatar.style.backgroundImage = `url(${avatar})`;
@@ -198,7 +220,8 @@ const getCardsByUser = (cards) => {
 };
 
 const renderCard = (data, container, renderMethod = "append") => {
-  const cardElement = createCardElement(data, currentUserId, {
+  const ownerId = localCards.has(data._id) ? localUserId : user._id;
+  const cardElement = createCardElement(data, ownerId, {
     onPreviewPicture: handlePreviewPicture,
     onLikeCard: handleLikeCard,
     onDeleteCard: handleDeleteCard,
@@ -209,7 +232,7 @@ const renderCard = (data, container, renderMethod = "append") => {
 };
 
 const handlePreviewPicture = ({ name, link }) => {
-  imageElement.src = "";
+  imageElement.removeAttribute("src");
   imageElement.alt = "";
   imageCaption.textContent = "Загрузка...";
   openModalWindow(imageModalWindow);
@@ -227,134 +250,151 @@ const handlePreviewPicture = ({ name, link }) => {
   imageElement.src = link;
 };
 
-const handleProfileFormSubmit = (evt) => {
-  evt.preventDefault();
-  const submitButton = evt.submitter;
+const saveForm = async (evt, popup, loadingText, save, imageInput) => {
+  if (evt.defaultPrevented) {
+    return;
+  }
 
-  renderLoading(submitButton, true, "Сохранение...");
-  setUserInfo({
-    name: profileTitleInput.value,
-    about: profileDescriptionInput.value,
-  })
-    .then((userData) => {
-      renderUserInfo(userData);
-      closeModalWindow(profileFormModalWindow);
-    })
-    .catch((err) => {
-      console.log(err);
-    })
-    .finally(() => {
-      renderLoading(submitButton, false);
-    });
+  evt.preventDefault();
+  const form = evt.currentTarget;
+  const button = form.querySelector(validationSettings.submitButtonSelector);
+
+  if (button.disabled) {
+    return;
+  }
+
+  showFormError(form, "");
+  const finishLoading = renderLoading(button, loadingText);
+
+  let imageError;
+  try {
+    await save();
+    closeModalWindow(popup);
+    form.reset();
+    if (form.matches(validationSettings.formSelector)) {
+      clearValidation(form, validationSettings);
+    }
+  } catch (error) {
+    if (imageInput && error.message === imageLoadErrorMessage) {
+      imageError = error.message;
+    } else {
+      showFormError(form, "Не удалось выполнить действие. Попробуйте ещё раз.");
+    }
+  } finally {
+    finishLoading();
+  }
+
+  if (imageError) {
+    setInputAsyncError(imageInput, imageError);
+  }
 };
 
-const handleAvatarFormSubmit = (evt) => {
-  evt.preventDefault();
-  const submitButton = evt.submitter;
+const handleProfileFormSubmit = (evt) =>
+  saveForm(evt, profileFormModalWindow, "Сохранение...", async () => {
+    const changes = {
+      name: profileTitleInput.value,
+      about: profileDescriptionInput.value,
+    };
 
-  renderLoading(submitButton, true, "Сохранение...");
-  checkImageLoad(avatarInput.value)
-    .then(() =>
-      setUserAvatar({
-        avatar: avatarInput.value,
-      })
-    )
-    .then((userData) => {
-      renderUserInfo(userData);
-      closeModalWindow(avatarFormModalWindow);
-      avatarForm.reset();
-    })
-    .catch((err) => {
-      if (err.message === imageLoadErrorMessage) {
-        setInputAsyncError(avatarInput, imageLoadErrorMessage);
-        return;
-      }
+    await userReady;
+    renderUserInfo(
+      user._id === localUserId
+        ? { ...user, ...changes }
+        : await setUserInfo(changes)
+    );
+  });
 
-      console.log(err);
-    })
-    .finally(() => {
-      renderLoading(submitButton, false);
-    });
+const handleAvatarFormSubmit = (evt) =>
+  saveForm(evt, avatarFormModalWindow, "Сохранение...", async () => {
+    const changes = { avatar: await checkImageLoad(avatarInput.value) };
+
+    await userReady;
+    renderUserInfo(
+      user._id === localUserId
+        ? { ...user, ...changes }
+        : await setUserAvatar(changes)
+    );
+  }, avatarInput);
+
+const createLocalCard = (data) => {
+  const card = {
+    ...data,
+    _id: `local-${nextLocalCardId++}`,
+    owner: { _id: localUserId, name: user.name },
+    likes: [],
+  };
+
+  localCards.set(card._id, card);
+  return card;
 };
 
-const handleCardFormSubmit = (evt) => {
-  evt.preventDefault();
-  const submitButton = evt.submitter;
+const handleCardFormSubmit = (evt) =>
+  saveForm(evt, cardFormModalWindow, "Создание...", async () => {
+    const data = {
+      name: cardNameInput.value,
+      link: await checkImageLoad(cardLinkInput.value),
+    };
 
-  renderLoading(submitButton, true, "Создание...");
-  checkImageLoad(cardLinkInput.value)
-    .then(() =>
-      addCard({
-        name: cardNameInput.value,
-        link: cardLinkInput.value,
-      })
-    )
-    .then((cardData) => {
-      renderCard(cardData, placesWrap, "prepend");
-      closeModalWindow(cardFormModalWindow);
-      cardForm.reset();
-    })
-    .catch((err) => {
-      if (err.message === imageLoadErrorMessage) {
-        setInputAsyncError(cardLinkInput, imageLoadErrorMessage);
-        return;
-      }
+    await userReady;
+    const card = user._id === localUserId
+      ? createLocalCard({ ...data, createdAt: new Date().toISOString() })
+      : await addCard(data);
 
-      console.log(err);
-    })
-    .finally(() => {
-      renderLoading(submitButton, false);
-    });
-};
+    renderCard(card, placesWrap, "prepend");
+  }, cardLinkInput);
 
-const handleLikeCard = (cardData, cardElement) => {
+const handleLikeCard = async (cardData, cardElement) => {
   const likeButton = cardElement.querySelector(".card__like-button");
+  const isLocalCard = localCards.has(cardData._id);
+  const viewerId = isLocalCard ? localUserId : user._id;
+  const liked = isCardLiked(cardData, viewerId);
 
   likeButton.disabled = true;
-  changeLikeCardStatus(cardData._id, isCardLiked(cardData, currentUserId))
-    .then((updatedCardData) => {
+  try {
+    if (isLocalCard) {
+      cardData.likes = liked ? [] : [{ _id: localUserId, name: user.name }];
+    } else {
+      const updatedCardData = await changeLikeCardStatus(cardData._id, liked);
       cardData.likes = updatedCardData.likes;
-      setCardLikes(cardElement, cardData, currentUserId);
-    })
-    .catch((err) => {
-      console.log(err);
-    })
-    .finally(() => {
-      likeButton.disabled = false;
-    });
+    }
+    setCardLikes(cardElement, cardData, viewerId);
+  } catch {
+    showCardsMessage("Не удалось обновить лайк. Попробуйте ещё раз.");
+  } finally {
+    likeButton.disabled = false;
+  }
 };
 
 const handleDeleteCard = (cardId, cardElement) => {
-  selectedCardId = cardId;
-  selectedCardElement = cardElement;
+  if (removeCardForm.querySelector(validationSettings.submitButtonSelector).disabled) {
+    return;
+  }
+
+  selectedCard = { cardId, cardElement };
+  showFormError(removeCardForm, "");
   openModalWindow(removeCardModalWindow);
 };
 
-const handleRemoveCardFormSubmit = (evt) => {
-  evt.preventDefault();
-  const submitButton = evt.submitter;
+const handleRemoveCardFormSubmit = (evt) =>
+  saveForm(evt, removeCardModalWindow, "Удаление...", async () => {
+    const { cardId, cardElement } = selectedCard;
 
-  renderLoading(submitButton, true, "Удаление...");
-  deleteCardById(selectedCardId)
-    .then(() => {
-      deleteCard(selectedCardElement);
-      closeModalWindow(removeCardModalWindow);
-      selectedCardId = null;
-      selectedCardElement = null;
-    })
-    .catch((err) => {
-      console.log(err);
-    })
-    .finally(() => {
-      renderLoading(submitButton, false);
-    });
-};
+    if (!localCards.delete(cardId)) {
+      await deleteCardById(cardId);
+    }
+    deleteCard(cardElement);
+    selectedCard = null;
+  });
 
 const handleInfoCard = (cardId) => {
-  renderInfoLoading("Информация о карточке");
+  const requestId = renderInfoLoading("Информация о карточке");
 
-  getCardList()
+  getVisibleCards()
     .then((cards) => {
+      if (requestId !== infoRequestId) {
+        return;
+      }
+
       const cardData = cards.find((card) => card._id === cardId);
 
       if (!cardData) {
@@ -371,7 +411,7 @@ const handleInfoCard = (cardId) => {
         createInfoString("Описание:", cardData.name),
         createInfoString(
           "Дата создания:",
-          formatDate(new Date(cardData.createdAt))
+          cardData.createdAt ? formatDate(new Date(cardData.createdAt)) : "Нет данных"
         ),
         createInfoString("Владелец:", cardData.owner.name),
         createInfoString("Количество лайков:", cardData.likes.length)
@@ -381,19 +421,26 @@ const handleInfoCard = (cardId) => {
         cardInfoModalUserList.append(createUserBadge(user.name));
       });
 
-      openModalWindow(cardInfoModalWindow);
     })
-    .catch((err) => {
-      console.log(err);
-      cardInfoModalText.textContent = "Не удалось загрузить данные";
+    .catch(() => {
+      if (requestId === infoRequestId) {
+        cardInfoModalText.textContent = "Не удалось загрузить данные";
+      }
     });
 };
 
 const handleUsersStatsClick = () => {
-  renderInfoLoading("Статистика пользователей");
+  const requestId = renderInfoLoading("Статистика пользователей");
 
-  getCardList()
+  getVisibleCards()
     .then((cards) => {
+      if (requestId !== infoRequestId) {
+        return;
+      }
+
+      const datedCards = cards
+        .filter((card) => card.createdAt)
+        .sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt));
       const cardsByUser = getCardsByUser(cards);
       const users = Array.from(cardsByUser.values());
       const maxCardsCount = users.length
@@ -409,13 +456,13 @@ const handleUsersStatsClick = () => {
         createInfoString("Всего карточек:", cards.length),
         createInfoString(
           "Первая создана:",
-          cards.length
-            ? formatDate(new Date(cards[cards.length - 1].createdAt))
+          datedCards.length
+            ? formatDate(new Date(datedCards[datedCards.length - 1].createdAt))
             : "Нет данных"
         ),
         createInfoString(
           "Последняя создана:",
-          cards.length ? formatDate(new Date(cards[0].createdAt)) : "Нет данных"
+          datedCards.length ? formatDate(new Date(datedCards[0].createdAt)) : "Нет данных"
         ),
         createInfoString("Всего пользователей:", users.length),
         createInfoString("Максимум карточек от одного:", maxCardsCount)
@@ -425,19 +472,23 @@ const handleUsersStatsClick = () => {
         cardInfoModalUserList.append(createUserBadge(user.name));
       });
 
-      openModalWindow(cardInfoModalWindow);
     })
-    .catch((err) => {
-      console.log(err);
-      cardInfoModalText.textContent = "Не удалось загрузить данные";
+    .catch(() => {
+      if (requestId === infoRequestId) {
+        cardInfoModalText.textContent = "Не удалось загрузить данные";
+      }
     });
 };
 
 const handleCardsStatsClick = () => {
-  renderInfoLoading("Статистика карточек");
+  const requestId = renderInfoLoading("Статистика карточек");
 
-  getCardList()
+  getVisibleCards()
     .then((cards) => {
+      if (requestId !== infoRequestId) {
+        return;
+      }
+
       const likesByOwner = cards.reduce((owners, card) => {
         const owner = owners.get(card.owner._id) ?? {
           name: card.owner.name,
@@ -485,11 +536,11 @@ const handleCardsStatsClick = () => {
         cardInfoModalUserList.append(createUserBadge(card.name));
       });
 
-      openModalWindow(cardInfoModalWindow);
     })
-    .catch((err) => {
-      console.log(err);
-      cardInfoModalText.textContent = "Не удалось загрузить данные";
+    .catch(() => {
+      if (requestId === infoRequestId) {
+        cardInfoModalText.textContent = "Не удалось загрузить данные";
+      }
     });
 };
 
@@ -507,58 +558,53 @@ const handleLogoDoubleClick = () => {
   handleCardsStatsClick();
 };
 
-// EventListeners
+enableValidation(validationSettings);
+
 profileForm.addEventListener("submit", handleProfileFormSubmit);
 cardForm.addEventListener("submit", handleCardFormSubmit);
 avatarForm.addEventListener("submit", handleAvatarFormSubmit);
 removeCardForm.addEventListener("submit", handleRemoveCardFormSubmit);
 logoElement.addEventListener("click", handleLogoClick);
 logoElement.addEventListener("dblclick", handleLogoDoubleClick);
-avatarInput.addEventListener("input", () => clearInputAsyncError(avatarInput));
-cardLinkInput.addEventListener("input", () =>
-  clearInputAsyncError(cardLinkInput)
-);
-
 openProfileFormButton.addEventListener("click", () => {
-  profileTitleInput.value = profileTitle.textContent;
-  profileDescriptionInput.value = profileDescription.textContent;
-  clearValidation(profileForm, validationSettings);
-  openModalWindow(profileFormModalWindow);
+  openForm(profileForm, profileFormModalWindow, () => {
+    profileTitleInput.value = profileTitle.textContent;
+    profileDescriptionInput.value = profileDescription.textContent;
+  });
 });
 
 profileAvatar.addEventListener("click", () => {
-  avatarForm.reset();
-  clearValidation(avatarForm, validationSettings);
-  openModalWindow(avatarFormModalWindow);
+  openForm(avatarForm, avatarFormModalWindow, () => avatarForm.reset());
 });
 
 openCardFormButton.addEventListener("click", () => {
-  cardForm.reset();
-  clearValidation(cardForm, validationSettings);
-  openModalWindow(cardFormModalWindow);
+  openForm(cardForm, cardFormModalWindow, () => cardForm.reset());
 });
 
-//настраиваем обработчики закрытия попапов
 const allPopups = document.querySelectorAll(".popup");
 allPopups.forEach((popup) => {
   setCloseModalWindowEventListeners(popup);
 });
 
-enableValidation(validationSettings);
+renderUserInfo(user);
+initialCards.forEach((data) => renderCard(createLocalCard(data), placesWrap));
 
-renderCardsMessage("Загрузка...");
-Promise.all([getCardList(), getUserInfo()])
-  .then(([cards, userData]) => {
-    currentUserId = userData._id;
-    renderUserInfo(userData);
-    renderCardsMessage("");
-    cards.forEach((cardData) => {
-      renderCard(cardData, placesWrap);
+const userReady = getUserInfo()
+  .then(renderUserInfo)
+  .catch(() => {});
+
+const remoteCardsReady = getCardList()
+  .then(async (cards) => {
+    await userReady;
+
+    cards.forEach((card) => {
+      renderCard(card, placesWrap);
     });
+    return true;
   })
-  .catch((err) => {
-    console.error("Не удалось загрузить данные Mesto:", err);
-    renderCardsMessage(
-      err instanceof Error ? err.message : "Не удалось загрузить карточки"
-    );
-  });
+  .catch(() => false);
+
+const getVisibleCards = async () => [
+  ...localCards.values(),
+  ...((await remoteCardsReady) ? await getCardList() : []),
+];

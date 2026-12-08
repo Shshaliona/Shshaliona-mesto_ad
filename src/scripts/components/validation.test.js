@@ -11,6 +11,8 @@ const validationSettings = {
   submitButtonSelector: ".test-submit",
   inactiveButtonClass: "test-submit_disabled",
   inputErrorClass: "test-input_error",
+  errorIdSuffix: "-error",
+  updateEvent: "validation:update",
   errorClass: "test-error_visible",
 };
 
@@ -153,7 +155,6 @@ describe("Модуль validation.js", () => {
 
     enableValidation(validationSettings);
     fillInput(nameInput, "Байкал");
-    linkInput.dataset.asyncError = "true";
     linkInput.setCustomValidity("Ссылка должна вести на изображение");
     linkInput.dispatchEvent(new Event("validation:update", { bubbles: true }));
 
@@ -170,7 +171,6 @@ describe("Модуль validation.js", () => {
     enableValidation(validationSettings);
     fillInput(linkInput, "https://example.com/image.jpg");
     fillInput(nameInput, "Байкал!");
-    nameInput.dataset.asyncError = "true";
 
     clearValidation(formElement, validationSettings);
 
@@ -178,7 +178,6 @@ describe("Модуль validation.js", () => {
     expect(nameError.classList.contains("test-error_visible")).toBe(false);
     expect(nameError.textContent).toBe("");
     expect(nameInput.validationMessage).not.toBe(customErrorMessage);
-    expect(nameInput.dataset.asyncError).toBeUndefined();
     expect(submitButton.disabled).toBe(true);
     expect(submitButton.classList.contains("test-submit_disabled")).toBe(true);
   });

@@ -41,12 +41,13 @@
         <div class="popup__content">
           <button type="button" class="popup__close"></button>
           <h3 class="popup__title">Редактировать профиль</h3>
-          <form class="popup__form" name="edit-profile" novalidate>
+          <form class="popup__form" name="edit-profile" data-validate novalidate>
             <label class="popup__label">
               <input
                 type="text"
                 name="user-name"
                 id="user-name"
+                aria-describedby="user-name-error"
                 class="popup__input popup__input_type_name"
                 placeholder="Имя"
                 minlength="2"
@@ -62,6 +63,7 @@
                 type="text"
                 name="user-description"
                 id="user-description"
+                aria-describedby="user-description-error"
                 class="popup__input popup__input_type_description"
                 placeholder="Занятие"
                 minlength="2"
@@ -77,6 +79,7 @@
             >
               Сохранить
             </button>
+            <p class="popup__status popup__text" role="status"></p>
           </form>
         </div>
       </div>
@@ -85,12 +88,13 @@
         <div class="popup__content">
           <button type="button" class="popup__close"></button>
           <h3 class="popup__title">Новое место</h3>
-          <form class="popup__form" name="new-place" novalidate>
+          <form class="popup__form" name="new-place" data-validate novalidate>
             <label class="popup__label">
               <input
                 type="text"
                 name="place-name"
                 id="place-name"
+                aria-describedby="place-name-error"
                 class="popup__input popup__input_type_card-name"
                 placeholder="Название"
                 minlength="2"
@@ -106,6 +110,7 @@
                 type="url"
                 name="place-link"
                 id="place-link"
+                aria-describedby="place-link-error"
                 class="popup__input popup__input_type_url"
                 placeholder="Ссылка на картинку"
                 required
@@ -119,6 +124,7 @@
             >
               Создать
             </button>
+            <p class="popup__status popup__text" role="status"></p>
           </form>
         </div>
       </div>
@@ -126,7 +132,7 @@
       <div class="popup popup_type_image">
         <div class="popup__content popup__content_content_image">
           <button type="button" class="popup__close"></button>
-          <img src="" alt="" class="popup__image" />
+          <img alt="" class="popup__image" />
           <p class="popup__caption"></p>
         </div>
       </div>
@@ -136,12 +142,8 @@
           <button type="button" class="popup__close"></button>
           <h3 class="popup__title">Вы уверены?</h3>
           <form class="popup__form" name="remove-card" novalidate>
-            <button
-              type="submit"
-              class="button popup__button"
-            >
-              Да
-            </button>
+            <button type="submit" class="button popup__button">Да</button>
+            <p class="popup__status popup__text" role="status"></p>
           </form>
         </div>
       </div>
@@ -150,12 +152,13 @@
         <div class="popup__content">
           <button type="button" class="popup__close"></button>
           <h3 class="popup__title">Обновить аватар</h3>
-          <form class="popup__form" name="edit-avatar" novalidate>
+          <form class="popup__form" name="edit-avatar" data-validate novalidate>
             <label class="popup__label">
               <input
                 type="url"
                 name="user-avatar"
                 id="user-avatar"
+                aria-describedby="user-avatar-error"
                 class="popup__input popup__input_type_avatar"
                 placeholder="Ссылка на изображение"
                 required
@@ -169,6 +172,7 @@
             >
               Сохранить
             </button>
+            <p class="popup__status popup__text" role="status"></p>
           </form>
         </div>
       </div>
@@ -185,14 +189,20 @@
       </div>
     </div>
 
-    <script src="./src/scripts/index.js" defer type="module"></script>
+    <script src="./src/scripts/index.js" type="module"></script>
 
     <template id="card-template">
       <li class="places__item card">
-        <img class="card__image" src="" alt="" />
+        <img class="card__image" alt="" />
         <div class="card__control">
-          <button type="button" class="card__control-button card__control-button_type_info"></button>
-          <button type="button" class="card__control-button card__control-button_type_delete"></button>
+          <button
+            type="button"
+            class="card__control-button card__control-button_type_info"
+          ></button>
+          <button
+            type="button"
+            class="card__control-button card__control-button_type_delete"
+          ></button>
         </div>
         <div class="card__description">
           <h2 class="card__title"></h2>

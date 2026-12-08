@@ -1,94 +1,76 @@
-const showInputError = (formElement, inputElement, errorMessage, settings) => {
-  const errorElement = formElement.querySelector(`#${inputElement.id}-error`);
+const getErrorElement = (form, input, settings) =>
+  form.querySelector(`#${input.id + settings.errorIdSuffix}`);
 
-  inputElement.classList.add(settings.inputErrorClass);
-  errorElement.textContent = errorMessage;
-  errorElement.classList.add(settings.errorClass);
+const renderInputError = (form, input, message, settings) => {
+  const hasError = Boolean(message);
+  const error = getErrorElement(form, input, settings);
+
+  input.classList.toggle(settings.inputErrorClass, hasError);
+  error.textContent = message;
+  error.classList.toggle(settings.errorClass, hasError);
 };
 
-const hideInputError = (formElement, inputElement, settings) => {
-  const errorElement = formElement.querySelector(`#${inputElement.id}-error`);
-
-  inputElement.classList.remove(settings.inputErrorClass);
-  errorElement.textContent = "";
-  errorElement.classList.remove(settings.errorClass);
-};
-
-const checkInputValidity = (formElement, inputElement, settings) => {
-  if (inputElement.validity.patternMismatch && inputElement.dataset.errorMessage) {
-    delete inputElement.dataset.asyncError;
-    inputElement.setCustomValidity(inputElement.dataset.errorMessage);
-  } else if (!inputElement.dataset.asyncError) {
-    inputElement.setCustomValidity("");
+const checkInputValidity = (form, input, settings) => {
+  if (input.validity.patternMismatch && input.dataset.errorMessage) {
+    input.setCustomValidity(input.dataset.errorMessage);
   }
 
-  if (!inputElement.validity.valid) {
-    showInputError(formElement, inputElement, inputElement.validationMessage, settings);
-  } else {
-    hideInputError(formElement, inputElement, settings);
-  }
+  renderInputError(form, input, input.validationMessage, settings);
 };
 
-const hasInvalidInput = (inputList) => {
-  return inputList.some((inputElement) => !inputElement.validity.valid);
+const setButtonState = (button, disabled, settings) => {
+  button.classList.toggle(settings.inactiveButtonClass, disabled);
+  button.disabled = disabled;
 };
 
-const disableSubmitButton = (buttonElement, settings) => {
-  buttonElement.classList.add(settings.inactiveButtonClass);
-  buttonElement.disabled = true;
+const toggleButtonState = (inputs, button, settings) => {
+  setButtonState(button, inputs.some((input) => !input.validity.valid), settings);
 };
 
-const enableSubmitButton = (buttonElement, settings) => {
-  buttonElement.classList.remove(settings.inactiveButtonClass);
-  buttonElement.disabled = false;
+const resetInputValidity = (input) => {
+  input.setCustomValidity("");
 };
 
-const toggleButtonState = (inputList, buttonElement, settings) => {
-  if (hasInvalidInput(inputList)) {
-    disableSubmitButton(buttonElement, settings);
-  } else {
-    enableSubmitButton(buttonElement, settings);
-  }
-};
+const setEventListeners = (form, settings) => {
+  const inputs = Array.from(form.querySelectorAll(settings.inputSelector));
+  const button = form.querySelector(settings.submitButtonSelector);
 
-const setEventListeners = (formElement, settings) => {
-  const inputList = Array.from(formElement.querySelectorAll(settings.inputSelector));
-  const buttonElement = formElement.querySelector(settings.submitButtonSelector);
+  toggleButtonState(inputs, button, settings);
 
-  toggleButtonState(inputList, buttonElement, settings);
+  const validateInput = (evt) => {
+    const input = evt.currentTarget;
 
-  inputList.forEach((inputElement) => {
-    const validateInput = () => {
-      checkInputValidity(formElement, inputElement, settings);
-      toggleButtonState(inputList, buttonElement, settings);
-    };
+    if (evt.type === "input") {
+      resetInputValidity(input);
+    }
 
-    inputElement.addEventListener("input", validateInput);
-    inputElement.addEventListener("validation:update", validateInput);
+    checkInputValidity(form, input, settings);
+    toggleButtonState(inputs, button, settings);
+  };
+
+  inputs.forEach((input) => {
+    input.addEventListener("input", validateInput);
+    input.addEventListener(settings.updateEvent, validateInput);
+  });
+
+  form.addEventListener("submit", (evt) => {
+    if (button.disabled || inputs.some((input) => !input.validity.valid)) {
+      evt.preventDefault();
+    }
   });
 };
 
-export const clearValidation = (formElement, settings) => {
-  const inputList = Array.from(formElement.querySelectorAll(settings.inputSelector));
-  const buttonElement = formElement.querySelector(settings.submitButtonSelector);
-
-  inputList.forEach((inputElement) => {
-    delete inputElement.dataset.asyncError;
-    inputElement.setCustomValidity("");
-    hideInputError(formElement, inputElement, settings);
+export const clearValidation = (form, settings) => {
+  form.querySelectorAll(settings.inputSelector).forEach((input) => {
+    resetInputValidity(input);
+    renderInputError(form, input, "", settings);
   });
 
-  disableSubmitButton(buttonElement, settings);
+  setButtonState(form.querySelector(settings.submitButtonSelector), true, settings);
 };
 
 export const enableValidation = (settings) => {
-  const formList = Array.from(document.querySelectorAll(settings.formSelector));
-
-  formList.forEach((formElement) => {
-    formElement.addEventListener("submit", (evt) => {
-      evt.preventDefault();
-    });
-
-    setEventListeners(formElement, settings);
+  document.querySelectorAll(settings.formSelector).forEach((form) => {
+    setEventListeners(form, settings);
   });
 };

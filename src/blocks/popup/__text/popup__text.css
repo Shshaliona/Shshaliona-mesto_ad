@@ -9,3 +9,7 @@
     font-size: 12px;
   }
 }
+
+.popup__status:empty {
+  display: none;
+}
